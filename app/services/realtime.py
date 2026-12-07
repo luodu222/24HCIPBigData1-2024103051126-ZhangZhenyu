@@ -17,11 +17,6 @@ r = get_client()
 
 
 # ---------- 登录与令牌 ----------
-def try_claim_nickname(nickname: str) -> bool:
-    """昵称占位：SADD 返回 1 表示成功，0 表示已被占用。原子判断+写入。"""
-    return bool(r.sadd(K.NAMES, nickname))
-
-
 def issue_token(nickname: str) -> str:
     """签发令牌并写入 Redis（带 TTL）。"""
     token = secrets.token_urlsafe(24)

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>注册 - 聊天室</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-page">
+  <div class="login-card">
+    <h1>注册账号</h1>
+    <p class="subtitle">用户名 1 至 32 位 · 密码 6 至 64 位</p>
+    {% if error %}
+    <div class="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('main.register') }}">
+      <label for="username">用户名</label>
+      <input id="username" name="username" type="text" maxlength="32"
+             placeholder="1 至 32 位字符" required autofocus>
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" maxlength="64"
+             placeholder="6 至 64 位字符" required>
+      <label for="confirm">确认密码</label>
+      <input id="confirm" name="confirm" type="password" maxlength="64"
+             placeholder="再次输入密码" required>
+      <button type="submit">注册</button>
+    </form>
+    <p class="foot">
+      <a href="{{ url_for('main.login_page') }}">已有账号？返回登录</a>
+    </p>
+  </div>
+</body>
+</html>

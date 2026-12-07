@@ -10,7 +10,8 @@ USE chat;
 -- 账号表：唯一性的最终裁决
 CREATE TABLE IF NOT EXISTS account (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
-  nickname VARCHAR(32) NOT NULL COMMENT '昵称（唯一）',
+  nickname VARCHAR(32) NOT NULL COMMENT '用户名（唯一）',
+  password_hash VARCHAR(255) NOT NULL COMMENT '密码哈希（不存明文）',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   last_login DATETIME NULL COMMENT '最近登录时间',
   status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：1正常 0禁用',

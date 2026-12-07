@@ -9,16 +9,25 @@
 <body class="login-page">
   <div class="login-card">
     <h1>内部聊天室</h1>
-    <p class="subtitle">输入昵称即可进入 · 30 分钟无操作自动退出</p>
+    <p class="subtitle">用户名 + 密码登录 · 30 分钟无操作自动退出</p>
+    {% if registered %}
+    <div class="alert success">注册成功，请使用新账号登录</div>
+    {% endif %}
     {% if error %}
     <div class="alert">{{ error }}</div>
     {% endif %}
     <form method="post" action="{{ url_for('main.login') }}">
-      <label for="nickname">昵称</label>
-      <input id="nickname" name="nickname" type="text" maxlength="32"
+      <label for="username">用户名</label>
+      <input id="username" name="username" type="text" maxlength="32"
              placeholder="1 至 32 位字符" required autofocus>
-      <button type="submit">进入聊天室</button>
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" maxlength="64"
+             placeholder="请输入密码" required>
+      <button type="submit">登录</button>
     </form>
+    <p class="foot">
+      <a href="{{ url_for('main.register_page') }}">还没有账号？去注册</a>
+    </p>
     <p class="foot">Redis 实时层 + MySQL 持久层 · 项目一</p>
   </div>
 </body>

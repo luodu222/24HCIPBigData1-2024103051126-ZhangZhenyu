@@ -12,7 +12,7 @@
       <h1>内部聊天室</h1>
       <div class="user-bar">
         <span>在线用户：<b id="online-count">0</b> 人</span>
-        <span class="me">当前：{{ nickname }}</span>
+        <span class="me">当前用户：{{ nickname }}</span>
         {% if degraded %}<span class="degraded">持久层降级中</span>{% endif %}
         <form method="post" action="{{ url_for('main.logout') }}" style="display:inline">
           <button type="submit" class="logout">退出</button>

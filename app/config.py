@@ -23,6 +23,8 @@ PAGE_SIZE = 20             # 历史分页每页条数
 MAX_CONTENT_LEN = 500      # 单条消息最大字数
 NICKNAME_MIN = 1
 NICKNAME_MAX = 32
+PASSWORD_MIN = 6           # 密码最短长度
+PASSWORD_MAX = 64          # 密码最长长度
 ARCHIVE_INTERVAL = 0.5     # 归档线程扫描间隔（秒）
 ARCHIVE_BATCH = 100        # 每批归档条数
 

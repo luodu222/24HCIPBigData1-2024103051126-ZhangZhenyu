@@ -16,6 +16,7 @@ a { color: #2b6cb0; }
 .login-card button:hover { background: #2c5282; }
 .login-card .alert { background: #fed7d7; color: #9b2c2c; padding: 10px 12px;
                      border-radius: 6px; font-size: 13px; margin-bottom: 16px; }
+.login-card .alert.success { background: #c6f6d5; color: #22543d; }
 .login-card .foot { text-align: center; color: #a0aec0; font-size: 12px; margin-top: 20px; }
 
 .chat-page { padding: 20px; }

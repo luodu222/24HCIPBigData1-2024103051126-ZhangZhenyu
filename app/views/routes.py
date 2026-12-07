@@ -11,7 +11,7 @@ from flask import (
 )
 
 from .. import config
-from ..services import realtime, persistent
+from ..services import auth, realtime, persistent
 
 bp = Blueprint("main", __name__)
 
@@ -40,34 +40,83 @@ def index():
 
 @bp.route("/login", methods=["GET"])
 def login_page():
-    """登录页。"""
-    return render_template("login.html", error=None)
+    """登录页；registered=1 表示刚注册成功。"""
+    registered = request.args.get("registered") == "1"
+    return render_template("login.html", error=None, registered=registered)
+
+
+@bp.route("/register", methods=["GET"])
+def register_page():
+    """注册页。"""
+    return render_template("register.html", error=None)
+
+
+@bp.route("/register", methods=["POST"])
+def register():
+    """注册：校验用户名/密码 -> 密码哈希落库 -> 同步 Redis 用户名集合。"""
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    confirm = request.form.get("confirm") or ""
+
+    if not (config.NICKNAME_MIN <= len(username) <= config.NICKNAME_MAX):
+        return render_template("register.html", error="用户名需 1 至 32 位字符"), 400
+    if not (config.PASSWORD_MIN <= len(password) <= config.PASSWORD_MAX):
+        return render_template(
+            "register.html",
+            error=f"密码需 {config.PASSWORD_MIN} 至 {config.PASSWORD_MAX} 位"), 400
+    if password != confirm:
+        return render_template("register.html", error="两次输入的密码不一致"), 400
+
+    try:
+        created = persistent.create_account(username, auth.hash_password(password))
+    except Exception:
+        return render_template("register.html", error="注册服务暂时不可用，请稍后再试"), 503
+    if not created:
+        return render_template("register.html", error="用户名已存在，请换一个"), 409
+
+    try:
+        realtime.add_names([username])   # 同步缓存；Redis 故障也不影响注册结果
+    except Exception:
+        pass
+    return redirect(url_for("main.login_page", registered=1))
 
 
 @bp.route("/login", methods=["POST"])
 def login():
-    """登录：SADD 原子占位昵称 -> 签发令牌 -> 账号落库与审计。"""
-    nickname = (request.form.get("nickname") or "").strip()
-    if not (config.NICKNAME_MIN <= len(nickname) <= config.NICKNAME_MAX):
-        return render_template("login.html", error="昵称需 1 至 32 位字符"), 400
+    """登录：校验用户名/密码 -> 签发令牌 -> 刷新登录时间与审计。"""
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    if not username or not password:
+        return render_template("login.html", error="请输入用户名和密码"), 400
 
-    # 原子去重：SADD 单条命令判定 + 占位
-    if not realtime.try_claim_nickname(nickname):
-        return render_template("login.html", error="昵称已被占用，请换一个"), 409
+    try:
+        account = persistent.get_account(username)
+    except Exception:
+        return render_template("login.html", error="登录服务暂时不可用，请稍后再试"), 503
 
-    token = realtime.issue_token(nickname)
-    realtime.mark_online(nickname)
+    # 统一返回“用户名或密码错误”，避免暴露账号是否存在
+    if not account or not auth.verify_password(password, account["password_hash"]):
+        return render_template("login.html", error="用户名或密码错误"), 401
+    if account["status"] != 1:
+        return render_template("login.html", error="账号已被禁用"), 403
 
-    # 持久层落库 + 审计；MySQL 不可用时降级放行并提示
+    token = realtime.issue_token(username)
+    try:
+        realtime.add_names([username])
+    except Exception:
+        pass
+    realtime.mark_online(username)
+
+    # 最近登录时间与审计失败不影响本次登录，仅提示降级
     degraded = False
     try:
-        persistent.upsert_account(nickname)
-        persistent.audit(nickname, "login", _client_ip())
+        persistent.touch_login(username)
+        persistent.audit(username, "login", _client_ip())
     except Exception:
         degraded = True
 
     resp = make_response(redirect(url_for("main.chat")))
-    # Cookie 只保存随机令牌，不保存昵称；httponly 防脚本读取，samesite 降低 CSRF 风险
+    # Cookie 只保存随机令牌，不保存用户名；httponly 防脚本读取，samesite 降低 CSRF 风险
     resp.set_cookie("token", token, httponly=True, samesite="Lax",
                     max_age=config.TOKEN_TTL)
     if degraded:

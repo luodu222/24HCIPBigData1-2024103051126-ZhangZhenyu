@@ -4,19 +4,39 @@
 """
 from datetime import datetime
 
+from pymysql.err import IntegrityError
+
 from .. import config
 from ..models import mysql
 
 
 # ---------- 账号 ----------
-def upsert_account(nickname: str):
-    """账号落库：昵称唯一索引兜底；幂等（重复登录只更新 last_login）。"""
-    mysql.execute(
-        """INSERT INTO account (nickname, last_login)
-           VALUES (%s, NOW())
-           ON DUPLICATE KEY UPDATE last_login = NOW()""",
-        (nickname,),
+def create_account(username: str, password_hash: str) -> bool:
+    """注册账号：用户名唯一索引最终裁决，重复注册返回 False。"""
+    try:
+        mysql.execute(
+            """INSERT INTO account (nickname, password_hash, last_login)
+               VALUES (%s, %s, NOW())""",
+            (username, password_hash),
+        )
+    except IntegrityError:
+        return False
+    return True
+
+
+def get_account(username: str):
+    """按用户名取账号（含密码哈希），不存在返回 None。"""
+    rows = mysql.query(
+        """SELECT id, nickname, password_hash, status
+           FROM account WHERE nickname=%s""",
+        (username,),
     )
+    return rows[0] if rows else None
+
+
+def touch_login(username: str):
+    """登录成功后刷新最近登录时间。"""
+    mysql.execute("UPDATE account SET last_login=NOW() WHERE nickname=%s", (username,))
 
 
 def audit(nickname: str, action: str, ip: str):
