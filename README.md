@@ -22,7 +22,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-浏览器打开 <http://127.0.0.1:5000>，输入昵称进入。
+浏览器打开 <http://127.0.0.1:5000>，先注册用户名和密码，再登录进入。
 
 ## 目录结构
 
@@ -36,11 +36,12 @@ app/
     redis_client.py    Redis 客户端单例
     redis_keys.py      Redis key 统一命名
   services/
+    auth.py           密码哈希与校验（不直接访问存储）
     realtime.py        Redis 实时服务（去重/令牌/热窗口/限流/在线）
     persistent.py      MySQL 持久服务（账号/归档/审计/历史）
   views/
     routes.py          Flask 路由（视图层不直接调存储客户端）
-  templates/           登录页、聊天页
+  templates/           登录、注册、聊天页面
   static/style.css
 scripts/rebuild.py     Redis 清空后的重建 + 对账脚本
 tests/                 并发、性能测试脚本
@@ -52,7 +53,7 @@ docs/                  架构说明 + 测试证据
 
 | 编号 | 功能 | 实现要点 |
 |---|---|---|
-| F1 | 昵称登录 1-32 位、重复拒绝 | `SADD chat:names` 原子去重 |
+| F1 | 用户名 + 密码注册/登录，用户名唯一 | 注册 `uk_nickname` 唯一索引 + 密码哈希存储 |
 | F2 | 30 分钟无操作重登 | 令牌 `SETEX 1800` + 滑动续期 |
 | F3 | 进入显示最近 20 条 | `LRANGE chat:hot 0 19`，空则回源 |
 | F4 | 发送 ≤500 字、120 秒重复内容拒绝 | `SET NX EX 120` 刷屏占位 |
@@ -69,5 +70,5 @@ docs/                  架构说明 + 测试证据
 见 `docs/并发测试结果.txt`、`docs/性能测试结果.txt`。
 
 ## 开关与降级
-- MySQL 不可用：登录仍放行（账号落库失败仅降级提示），聊天照常，恢复后归档补写。
-- Redis 被清空：运行重建脚本从 MySQL 恢复昵称集合与最近 200 条消息。
+- MySQL 不可用：新用户无法注册/登录（密码校验依赖 MySQL），已登录会话仍可聊天，恢复后归档补写。
+- Redis 被清空：运行重建脚本从 MySQL 恢复用户名集合与最近 200 条消息。
