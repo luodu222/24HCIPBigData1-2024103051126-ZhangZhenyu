@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>聊天室</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="chat-page">
+  <div class="chat-layout">
+    <header>
+      <h1>内部聊天室</h1>
+      <div class="user-bar">
+        <span>在线用户：<b id="online-count">0</b> 人</span>
+        <span class="me">当前：{{ nickname }}</span>
+        {% if degraded %}<span class="degraded">持久层降级中</span>{% endif %}
+        <form method="post" action="{{ url_for('main.logout') }}" style="display:inline">
+          <button type="submit" class="logout">退出</button>
+        </form>
+      </div>
+    </header>
+
+    <div class="main-row">
+      <section class="messages-panel">
+        <div class="tabs">
+          <button id="tab-hot" class="tab active">最近消息</button>
+          <button id="tab-history" class="tab">历史消息</button>
+        </div>
+        <div id="msg-list" class="msg-list"></div>
+        <div id="history-bar" class="history-bar" hidden>
+          <button id="load-older">加载更早</button>
+          <span id="history-tip"></span>
+        </div>
+      </section>
+
+      <aside class="aside">
+        <h3>在线成员</h3>
+        <ul id="online-list"></ul>
+      </aside>
+    </div>
+
+    <form id="send-form" class="send-form">
+      <input id="content" type="text" maxlength="{{ max_len }}"
+             placeholder="输入消息（回车发送）" autocomplete="off">
+      <button type="submit">发送</button>
+    </form>
+    <div id="toast" class="toast" hidden></div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (ts) => {
+  const d = new Date(ts * 1000);
+  return d.toLocaleTimeString('zh-CN', {hour12:false});
+};
+let mode = 'hot';
+let cursor = null;
+let hotCache = [];
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(t._timer); t._timer = setTimeout(() => t.hidden = true, 2500);
+}
+
+function renderMsgs(list) {
+  const box = $('msg-list');
+  if (!list.length) { box.innerHTML = '<p class="empty">还没有消息</p>'; return; }
+  box.innerHTML = list.map(m =>
+    `<div class="msg"><span class="nick">${escapeHtml(m.nickname)}</span>` +
+    `<span class="time">${fmt(m.ts)}</span><div class="body">${escapeHtml(m.content)}</div></div>`
+  ).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function loadHot() {
+  const res = await fetch('/api/messages');
+  const data = await res.json();
+  if (data.ok) { hotCache = data.messages; renderMsgs(hotCache); }
+}
+
+async function loadHistory(reset) {
+  if (reset) cursor = null;
+  const url = '/api/history' + (cursor ? '?cursor=' + cursor : '');
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!data.ok) return;
+  const list = reset ? data.messages : data.messages.concat(hotCache);
+  hotCache = list; renderMsgs(list);
+  cursor = data.next_cursor;
+  $('history-tip').textContent = data.has_more ? '' : '已到最早一页';
+  $('load-older').disabled = !data.has_more;
+}
+
+async function loadOnline() {
+  const res = await fetch('/api/online');
+  const data = await res.json();
+  if (!data.ok) return;
+  $('online-count').textContent = data.count;
+  $('online-list').innerHTML = data.members.map(n =>
+    `<li>${escapeHtml(n)}</li>`).join('');
+}
+
+$('send-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $('content');
+  const content = input.value.trim();
+  if (!content) return;
+  const body = new URLSearchParams({content});
+  const res = await fetch('/api/send', {method:'POST', body});
+  const data = await res.json();
+  if (data.ok) { input.value=''; mode==='hot' ? loadHot() : loadHistory(true); }
+  else toast(data.error);
+});
+
+$('tab-hot').addEventListener('click', () => {
+  mode='hot'; $('tab-hot').classList.add('active');
+  $('tab-history').classList.remove('active');
+  $('history-bar').hidden = true; loadHot();
+});
+$('tab-history').addEventListener('click', () => {
+  mode='history'; $('tab-history').classList.add('active');
+  $('tab-hot').classList.remove('active');
+  $('history-bar').hidden = false; loadHistory(true);
+});
+$('load-older').addEventListener('click', () => loadHistory(false));
+
+loadHot(); loadOnline();
+setInterval(() => { if (mode==='hot') loadHot(); loadOnline(); }, 3000);
+</script>
+</body>
+</html>

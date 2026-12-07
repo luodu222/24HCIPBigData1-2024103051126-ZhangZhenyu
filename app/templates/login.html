@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 - 聊天室</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-page">
+  <div class="login-card">
+    <h1>内部聊天室</h1>
+    <p class="subtitle">输入昵称即可进入 · 30 分钟无操作自动退出</p>
+    {% if error %}
+    <div class="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('main.login') }}">
+      <label for="nickname">昵称</label>
+      <input id="nickname" name="nickname" type="text" maxlength="32"
+             placeholder="1 至 32 位字符" required autofocus>
+      <button type="submit">进入聊天室</button>
+    </form>
+    <p class="foot">Redis 实时层 + MySQL 持久层 · 项目一</p>
+  </div>
+</body>
+</html>
