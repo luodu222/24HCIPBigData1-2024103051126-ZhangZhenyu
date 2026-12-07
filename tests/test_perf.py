@@ -11,7 +11,7 @@ import itertools
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import archive, config
+from app import archive
 from app.services import realtime, persistent
 
 NICK = "性能测试用户"
