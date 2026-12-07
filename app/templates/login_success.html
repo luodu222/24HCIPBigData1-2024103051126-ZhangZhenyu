@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>正在进入聊天室...</title>
+</head>
+<body>
+<script>
+  // 令牌按标签页保存：同一浏览器多个窗口可分别登录不同账号
+  sessionStorage.setItem('token', {{ token|tojson }});
+  {% if degraded %}
+  sessionStorage.setItem('degraded', '1');
+  {% else %}
+  sessionStorage.removeItem('degraded');
+  {% endif %}
+  location.replace('{{ url_for("main.chat") }}');
+</script>
+</body>
+</html>

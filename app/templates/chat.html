@@ -12,11 +12,9 @@
       <h1>内部聊天室</h1>
       <div class="user-bar">
         <span>在线用户：<b id="online-count">0</b> 人</span>
-        <span class="me">当前用户：{{ nickname }}</span>
-        {% if degraded %}<span class="degraded">持久层降级中</span>{% endif %}
-        <form method="post" action="{{ url_for('main.logout') }}" style="display:inline">
-          <button type="submit" class="logout">退出</button>
-        </form>
+        <span class="me">当前用户：<b id="me-name">-</b></span>
+        <span id="degraded-tip" class="degraded" hidden>持久层降级中</span>
+        <button type="button" id="logout-btn" class="logout">退出</button>
       </div>
     </header>
 
@@ -54,6 +52,16 @@ const fmt = (ts) => {
   const d = new Date(ts * 1000);
   return d.toLocaleTimeString('zh-CN', {hour12:false});
 };
+
+// 登录令牌按标签页保存（sessionStorage），多个窗口可各用各的账号
+const TOKEN = sessionStorage.getItem('token');
+if (!TOKEN) location.replace('/login');
+
+/** 所有接口带上当前标签页的令牌，避免依赖同一浏览器共享的 Cookie */
+function api(url, options = {}) {
+  const headers = Object.assign({}, options.headers || {}, {'X-Token': TOKEN});
+  return fetch(url, Object.assign({}, options, {headers}));
+}
 
 // 页面状态：当前标签、历史游标、热消息缓存、最近一次热消息签名
 let mode = 'hot';
@@ -101,7 +109,7 @@ function renderMsgs(list, options = {}) {
 
 /** 拉取最近消息；force=true 时忽略“内容未变”判断，强制重绘 */
 async function loadHot(force = false) {
-  const res = await fetch('/api/messages');
+  const res = await api('/api/messages');
   const data = await res.json();
   if (!data.ok) return;
   const sig = data.messages.map(m => m.seq).join(',');
@@ -117,7 +125,7 @@ async function loadHot(force = false) {
 async function loadHistory(reset) {
   if (reset) cursor = null;
   const url = '/api/history' + (cursor ? '?cursor=' + cursor : '');
-  const res = await fetch(url);
+  const res = await api(url);
   const data = await res.json();
   if (!data.ok) { toast(data.error || '历史消息加载失败'); return; }
   if (reset) {
@@ -135,7 +143,7 @@ async function loadHistory(reset) {
 
 /** 拉取在线人数与成员列表 */
 async function loadOnline() {
-  const res = await fetch('/api/online');
+  const res = await api('/api/online');
   const data = await res.json();
   if (!data.ok) return;
   $('online-count').textContent = data.count;
@@ -153,7 +161,7 @@ $('send-form').addEventListener('submit', async (e) => {
   btn.disabled = true;                  // 防止连续点击重复提交
   try {
     const body = new URLSearchParams({content});
-    const res = await fetch('/api/send', {method:'POST', body});
+    const res = await api('/api/send', {method:'POST', body});
     const data = await res.json();
     if (data.ok) {
       input.value = '';
@@ -185,9 +193,36 @@ $('tab-history').addEventListener('click', () => {
 });
 $('load-older').addEventListener('click', () => loadHistory(false));
 
-// 首屏加载 + 每 3 秒轮询热消息与在线状态
-loadHot(true); loadOnline();
-setInterval(() => { if (mode === 'hot') loadHot(); loadOnline(); }, 3000);
+// 退出：注销当前标签页令牌并回到登录页
+$('logout-btn').addEventListener('click', async () => {
+  try { await api('/logout', {method: 'POST'}); } catch (err) { /* 忽略网络错误 */ }
+  sessionStorage.removeItem('token');
+  sessionStorage.removeItem('degraded');
+  location.replace('/login');
+});
+
+/** 初始化：校验当前标签页令牌 -> 显示用户名 -> 加载消息与在线状态 */
+async function init() {
+  if (!TOKEN) return;
+  try {
+    const res = await api('/api/me');
+    const data = await res.json();
+    if (!data.ok) throw new Error('invalid token');
+    $('me-name').textContent = data.nickname;
+  } catch (err) {
+    sessionStorage.removeItem('token');
+    location.replace('/login');
+    return;
+  }
+  if (sessionStorage.getItem('degraded') === '1') {
+    $('degraded-tip').hidden = false;
+  }
+  await loadHot(true);
+  await loadOnline();
+  // 每 3 秒轮询热消息与在线状态
+  setInterval(() => { if (mode === 'hot') loadHot(); loadOnline(); }, 3000);
+}
+init();
 </script>
 </body>
 </html>

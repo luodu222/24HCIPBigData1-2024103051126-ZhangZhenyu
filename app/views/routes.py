@@ -6,8 +6,7 @@ import time
 import uuid
 
 from flask import (
-    Blueprint, request, render_template, redirect, url_for,
-    jsonify, make_response,
+    Blueprint, request, render_template, redirect, url_for, jsonify,
 )
 
 from .. import config
@@ -17,8 +16,8 @@ bp = Blueprint("main", __name__)
 
 
 def _current_user():
-    """从 Cookie 取令牌 -> 服务层校验，返回 (nickname, token)。"""
-    token = request.cookies.get("token", "")
+    """优先读 X-Token 请求头（每个标签页独立），兼容旧的 Cookie 令牌。"""
+    token = request.headers.get("X-Token") or request.cookies.get("token", "")
     nickname = realtime.validate_token(token)
     return nickname, token
 
@@ -31,11 +30,8 @@ def _client_ip():
 # ---------- 登录 ----------
 @bp.route("/", methods=["GET"])
 def index():
-    """根路径：已登录进聊天室，否则跳登录页。"""
-    nickname, _ = _current_user()
-    if nickname:
-        return redirect(url_for("main.chat"))
-    return redirect(url_for("main.login_page"))
+    """根路径：统一进聊天室，由前端根据标签页令牌决定是否跳登录。"""
+    return redirect(url_for("main.chat"))
 
 
 @bp.route("/login", methods=["GET"])
@@ -115,18 +111,13 @@ def login():
     except Exception:
         degraded = True
 
-    resp = make_response(redirect(url_for("main.chat")))
-    # Cookie 只保存随机令牌，不保存用户名；httponly 防脚本读取，samesite 降低 CSRF 风险
-    resp.set_cookie("token", token, httponly=True, samesite="Lax",
-                    max_age=config.TOKEN_TTL)
-    if degraded:
-        resp.set_cookie("degraded", "1", max_age=120)
-    return resp
+    # 令牌交给前端存入 sessionStorage：每个标签页独立，互不覆盖
+    return render_template("login_success.html", token=token, degraded=degraded)
 
 
 @bp.route("/logout", methods=["POST"])
 def logout():
-    """登出：清理在线状态与令牌，删除 Cookie，并记录审计。"""
+    """登出：清理当前令牌对应的在线状态与令牌，并记录审计。"""
     nickname, token = _current_user()
     if nickname:
         realtime.mark_offline(nickname)
@@ -135,21 +126,25 @@ def logout():
         except Exception:
             pass
     realtime.revoke_token(token)
-    resp = make_response(redirect(url_for("main.login_page")))
-    resp.delete_cookie("token")
-    resp.delete_cookie("degraded")
-    return resp
+    return jsonify(ok=True)
 
 
 @bp.route("/chat")
 def chat():
-    """聊天室页面：无有效令牌时跳回登录页。"""
+    """聊天室页面：登录态由前端 sessionStorage 中的令牌校验。"""
+    return render_template("chat.html",
+                           max_len=config.MAX_CONTENT_LEN,
+                           page_size=config.PAGE_SIZE)
+
+
+# ---------- 当前用户 ----------
+@bp.route("/api/me")
+def api_me():
+    """返回当前标签页令牌对应的用户名，供聊天页初始化。"""
     nickname, _ = _current_user()
     if not nickname:
-        return redirect(url_for("main.login_page"))
-    degraded = request.cookies.get("degraded") == "1"
-    return render_template("chat.html", nickname=nickname, degraded=degraded,
-                           max_len=config.MAX_CONTENT_LEN, page_size=config.PAGE_SIZE)
+        return jsonify(ok=False), 401
+    return jsonify(ok=True, nickname=nickname)
 
 
 # ---------- 发送消息 ----------
