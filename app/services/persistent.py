@@ -45,13 +45,14 @@ def archive_messages(messages: list) -> int:
         rows.append((
             m["idem"], m["nickname"], m["content"], sent_at, m["seq"],
         ))
-    mysql.executemany(
+    affected = mysql.executemany(
         """INSERT IGNORE INTO message
            (idempotent_key, nickname, content, sent_at, seq)
            VALUES (%s, %s, %s, %s, %s)""",
         rows,
     )
-    return len(rows)
+    # 返回真正写入的行数（重复消息会被唯一索引忽略），用于归档统计
+    return affected if isinstance(affected, int) and affected >= 0 else 0
 
 
 def recent_messages_for_backfill(limit: int = config.BACKFILL_LIMIT):

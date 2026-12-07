@@ -21,8 +21,8 @@ def _loop():
         try:
             batch = realtime.pop_pending(config.ARCHIVE_BATCH)
             if batch:
-                persistent.archive_messages(batch)
-                stats["archived"] += len(batch)
+                inserted = persistent.archive_messages(batch)
+                stats["archived"] += inserted
                 stats["batches"] += 1
                 stats["last_error"] = None
             else:
@@ -56,8 +56,7 @@ def flush_all():
         batch = realtime.pop_pending(config.ARCHIVE_BATCH)
         if not batch:
             break
-        persistent.archive_messages(batch)
-        total += len(batch)
+        total += persistent.archive_messages(batch)
     stats["archived"] += total
     return total
 

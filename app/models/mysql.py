@@ -9,6 +9,11 @@ from .. import config
 
 
 def _conn():
+    """创建短连接。
+
+    每次操作新建连接，避免长连接被 MySQL 主动断开；设置超时，
+    保证 MySQL 故障时请求能快速失败，而不是长时间卡住。
+    """
     return pymysql.connect(
         host=config.MYSQL_HOST,
         port=config.MYSQL_PORT,
@@ -18,6 +23,9 @@ def _conn():
         charset="utf8mb4",
         cursorclass=DictCursor,
         autocommit=True,
+        connect_timeout=3,   # 建立连接最多 3 秒
+        read_timeout=5,      # 单次查询最多 5 秒
+        write_timeout=5,     # 单次写入最多 5 秒
     )
 
 
