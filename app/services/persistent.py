@@ -1,0 +1,108 @@
+"""持久服务层：账号落库、消息归档、登录审计、历史分页。
+
+本层不参与毫秒级限流判定；唯一性最终由 MySQL 唯一索引裁决。
+"""
+from datetime import datetime
+
+from .. import config
+from ..models import mysql
+
+
+# ---------- 账号 ----------
+def upsert_account(nickname: str):
+    """账号落库：昵称唯一索引兜底；幂等（重复登录只更新 last_login）。"""
+    mysql.execute(
+        """INSERT INTO account (nickname, last_login)
+           VALUES (%s, NOW())
+           ON DUPLICATE KEY UPDATE last_login = NOW()""",
+        (nickname,),
+    )
+
+
+def audit(nickname: str, action: str, ip: str):
+    mysql.execute(
+        "INSERT INTO audit (nickname, action, ip, ts) VALUES (%s, %s, %s, NOW())",
+        (nickname, action, ip),
+    )
+
+
+def all_nicknames():
+    return [row["nickname"] for row in mysql.query("SELECT nickname FROM account")]
+
+
+# ---------- 消息归档 ----------
+def archive_messages(messages: list) -> int:
+    """批量幂等归档：INSERT IGNORE，幂等键唯一索引丢弃重复。
+    返回实际新增条数。
+    """
+    if not messages:
+        return 0
+    rows = []
+    for m in messages:
+        sent_at = m.get("ts") or m.get("t")
+        if isinstance(sent_at, (int, float)):
+            sent_at = datetime.fromtimestamp(sent_at)
+        rows.append((
+            m["idem"], m["nickname"], m["content"], sent_at, m["seq"],
+        ))
+    mysql.executemany(
+        """INSERT IGNORE INTO message
+           (idempotent_key, nickname, content, sent_at, seq)
+           VALUES (%s, %s, %s, %s, %s)""",
+        rows,
+    )
+    return len(rows)
+
+
+def recent_messages_for_backfill(limit: int = config.BACKFILL_LIMIT):
+    """取最近 limit 条，按时间正序返回，供 Redis 热窗口回填。"""
+    rows = mysql.query(
+        """SELECT idempotent_key, nickname, content, sent_at, seq
+           FROM (SELECT * FROM message ORDER BY sent_at DESC, id DESC LIMIT %s) t
+           ORDER BY sent_at ASC, id ASC""",
+        (limit,),
+    )
+    return [{
+        "idem": r["idempotent_key"],
+        "nickname": r["nickname"],
+        "content": r["content"],
+        "ts": r["sent_at"].timestamp() if hasattr(r["sent_at"], "timestamp") else r["sent_at"],
+        "seq": r["seq"],
+    } for r in rows]
+
+
+# ---------- 历史分页 ----------
+def history_page(cursor_seq, limit: int = config.PAGE_SIZE):
+    """按 seq 游标向前翻页（更早的消息），返回时间正序列表。"""
+    if cursor_seq:
+        rows = mysql.query(
+            """SELECT idempotent_key, nickname, content, sent_at, seq
+               FROM (SELECT * FROM message WHERE seq < %s
+                     ORDER BY seq DESC LIMIT %s) t
+               ORDER BY seq ASC""",
+            (cursor_seq, limit),
+        )
+    else:
+        rows = mysql.query(
+            """SELECT idempotent_key, nickname, content, sent_at, seq
+               FROM (SELECT * FROM message ORDER BY seq DESC LIMIT %s) t
+               ORDER BY seq ASC""",
+            (limit,),
+        )
+    out = [{
+        "idem": r["idempotent_key"],
+        "nickname": r["nickname"],
+        "content": r["content"],
+        "ts": r["sent_at"].timestamp() if hasattr(r["sent_at"], "timestamp") else r["sent_at"],
+        "seq": r["seq"],
+    } for r in rows]
+    next_cursor = out[0]["seq"] if len(out) == limit else None
+    return out, next_cursor
+
+
+def total_messages() -> int:
+    return mysql.query("SELECT COUNT(*) AS c FROM message")[0]["c"]
+
+
+def ping() -> bool:
+    return mysql.ping()
